@@ -1,0 +1,15 @@
+# Default experiment configuration (Milestone 1: generator only).
+# Relative paths are resolved against the repository root.
+
+generator:
+  reference_parameters: configs/mcsharry_reference.yaml
+  # Number of samples per beat on the phase grid theta in [-pi, pi) (endpoint excluded).
+  n_samples: 512
+  # RR interval used to set the angular velocity omega = 2*pi / RR  [rad/s].
+  # Table I of McSharry et al. does not fix this; RR = 1 s (60 bpm) matches the
+  # time axis of their Fig. 3 (one beat spanning -0.5 s ... 0.5 s).
+  rr_interval_s: 1.0
+  # Baseline level z0. Baseline is removed in preprocessing (report Sec. 4.4), so 0.
+  z0: 0.0
+
+seed: 0

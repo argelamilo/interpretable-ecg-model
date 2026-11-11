@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+
+# Environments
+.venv/
+venv/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Generated artefacts (reproducible from configs + seeds; keep out of git)
+data/generated/*
+!data/generated/.gitkeep
+results/*
+!results/.gitkeep
+checkpoints/
