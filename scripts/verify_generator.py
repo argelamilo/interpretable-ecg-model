@@ -1,207 +1,221 @@
-"""Milestone 1: verify the phase-domain generator before any training.
-
-What this script does
----------------------
-1. Generates the beat for the reference parameters (McSharry et al. 2003, Table I).
-2. Checks numerically that it has a plausible PQRST shape:
-   P, R, T are local maxima and Q, S local minima near their event angles,
-   R is the global maximum, and the extrema appear in the order P < Q < R < S < T.
-3. Varies each of the 15 parameters one at a time (all others at reference)
-   and reports how the waveform extremum near that wave moves.
-4. Saves thesis-ready figures (PDF + PNG) and a JSON summary.
-
-The sweep ranges here are for *inspection only*; the sampling ranges used to
-build datasets are configured separately in Milestone 2.
-
-Usage
------
-    python scripts/verify_generator.py
-    python scripts/verify_generator.py --a-rel 0.3 --b-rel 0.3 --theta-abs 0.15 --steps 7
-"""
+"""Generator checks: reference beat, parameter sweeps, Table I timing, effect of RR and the verification table."""
 
 from __future__ import annotations
 
 import argparse
-import json
+import csv
 import math
+import sys
 
-import matplotlib.pyplot as plt
-import numpy as np
 import torch
 
-from ecg_representation.config import load_yaml, resolve_path
-from ecg_representation.generator import (
-    PARAMETER_NAMES,
-    WAVES,
-    check_reference_signs,
-    component_waveforms,
-    generate_beat,
-    load_reference_parameters,
-    parameter_index,
-    peak_amplitude,
-    phase_grid,
-    unpack_parameters,
-    validate_parameters,
-    wrap_phase,
-)
-from ecg_representation.visualization import (
+from ecg_representation.config import REPO_ROOT, load_yaml, resolve_path, save_csv
+from ecg_representation.generator import generate_beat, phase_grid, wave_extrema
+from ecg_representation.parameters import PARAMETER_NAMES, WAVES, load_reference_parameters, unpack_parameters
+from ecg_representation.plots import (
     apply_style,
-    plot_group_overview,
     plot_parameter_sweeps,
     plot_reference_beat,
+    plot_rr_effect,
     save_figure,
 )
+from ecg_representation.sampling import box_from_config, sample_joint
+
+sys.path.insert(0, str(REPO_ROOT / "tests"))
+from test_generator import N, OMEGA, _rk4_z_beat  # noqa: E402
+
+RR_EFFECT = (0.6, 0.8, 1.0, 1.2)
 
 
 def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--config", default="configs/default.yaml")
-    p.add_argument("--out", default="results/generator_verification")
-    p.add_argument("--a-rel", type=float, default=0.20, help="relative sweep range for a_i (0.2 = ±20%%)")
-    p.add_argument("--b-rel", type=float, default=0.20, help="relative sweep range for b_i (0.2 = ±20%%)")
-    p.add_argument("--theta-abs", type=float, default=0.10, help="additive sweep range for theta_i in rad")
-    p.add_argument("--steps", type=int, default=5, help="number of sweep values per parameter (odd includes reference)")
-    p.add_argument("--show", action="store_true", help="also open the figures interactively")
+    p.add_argument("--out", default="results/generator")
+    p.add_argument("--steps", type=int, default=5, help="values per parameter in the sweeps")
     return p.parse_args()
 
 
-def local_extremum(phase: np.ndarray, beat: np.ndarray, theta_i: float, b_i: float, sign: float) -> tuple[float, float]:
-    """Location and value of the max (sign>0) or min (sign<0) of ``beat`` within theta_i ± 1.5 b_i."""
-    window = np.abs(wrap_phase(torch.from_numpy(phase - theta_i)).numpy()) <= 1.5 * b_i
-    idx = np.flatnonzero(window)
-    k = idx[np.argmax(beat[idx])] if sign > 0 else idx[np.argmin(beat[idx])]
-    return float(phase[k]), float(beat[k])
+def to_ms(phase: torch.Tensor | float, rr: float) -> torch.Tensor | float:
+    return 1000 * phase * rr / (2 * math.pi)
 
 
-def is_strict_local_extremum(beat: np.ndarray, k: int, sign: float) -> bool:
-    n = len(beat)
-    left, right = beat[(k - 1) % n], beat[(k + 1) % n]
-    return bool(beat[k] > left and beat[k] > right) if sign > 0 else bool(beat[k] < left and beat[k] < right)
+def verification_rows(timing_rows, box, z_ref: torch.Tensor, out) -> list[dict[str, str]]:
+    phase = phase_grid(N, dtype=torch.float64)
+    sampled = sample_joint(box, 1, torch.Generator().manual_seed(1))[0]
+    rows = []
+
+    offsets = {row["wave"]: row["offset_ms"] for row in timing_rows}
+    rows.append(
+        {
+            "check": "timing_vs_table_I",
+            "condition": "RR = 1.2 s, 512 samples per beat",
+            "measured": f"{max(abs(v) for v in offsets.values()):.2f}",
+            "unit": "ms (max |peak offset|)",
+            "detail": "; ".join(f"{wave} {value:+.2f}" for wave, value in offsets.items()),
+        }
+    )
+
+    per_rr = {}
+    for rr in (0.6, 1.0, 1.3):
+        omega = 2 * math.pi / rr
+        worst = 0.0
+        for z in (z_ref, sampled):
+            integrated = _rk4_z_beat(z, omega, N, 0.1)
+            decoded = generate_beat(z, phase, omega, 0.1)
+            worst = max(worst, float((decoded - integrated).abs().max() / (decoded - 0.1).abs().max()))
+        per_rr[rr] = worst
+    rows.append(
+        {
+            "check": "fft_vs_rk4_z_equation",
+            "condition": "RR 0.6, 1.0, 1.3 s; reference and one sampled beat; z0 = 0.1",
+            "measured": f"{max(per_rr.values()):.3e}",
+            "unit": "fraction of the beat peak (max difference)",
+            "detail": "; ".join(f"RR {rr}: {value:.3e}" for rr, value in per_rr.items()),
+        }
+    )
+
+    narrowest = z_ref.clone()
+    narrowest[10:15] *= 0.8
+    omega = 2 * math.pi / 0.6
+    integrated = _rk4_z_beat(narrowest, omega, N, 0.1)
+    decoded = generate_beat(narrowest, phase, omega, 0.1)
+    difference = float((decoded - integrated).abs().max())
+    rows.append(
+        {
+            "check": "fft_vs_rk4_narrowest_widths",
+            "condition": "all b_i = 0.8 x reference, other parameters at reference; RR = 0.6 s; z0 = 0.1",
+            "measured": f"{difference / float((decoded - 0.1).abs().max()):.3e}",
+            "unit": "fraction of the beat peak (max difference)",
+            "detail": f"max absolute difference {difference:.3e} model units",
+        }
+    )
+
+    with open(out / "full_xyz_check.csv", encoding="utf8") as f:
+        archived = list(csv.DictReader(f))
+    rows.append(
+        {
+            "check": "fft_vs_rk4_full_xyz",
+            "condition": "RR 0.5, 0.6, 0.8, 1.0, 1.2, 1.3, 1.5 s; reference and 4 sampled beats; x, y and z integrated",
+            "measured": f"{max(float(r['relative_error']) for r in archived):.3e}",
+            "unit": "fraction of the beat peak (max difference)",
+            "detail": f"max absolute difference {max(float(r['max_abs_error']) for r in archived):.3e} model units",
+        }
+    )
+
+    single = z_ref.repeat(5, 1)
+    for i in range(5):
+        single[i, 5:10] = 0.0
+        single[i, 5 + i] = z_ref[5 + i]
+    summed = generate_beat(single, phase, OMEGA).sum(dim=0)
+    full = generate_beat(z_ref, phase, OMEGA)
+    rows.append(
+        {
+            "check": "superposition",
+            "condition": "float64, RR = 1 s, reference parameters; five one-wave beats summed against the full beat",
+            "measured": f"{float((summed - full).abs().max()):.3e}",
+            "unit": "model units (max absolute difference)",
+            "detail": f"beat peak {float(full.abs().max()):.5f}",
+        }
+    )
+
+    p = phase_grid(64, dtype=torch.float64)
+    z = z_ref.clone().unsqueeze(0).repeat(2, 1).requires_grad_(True)
+    passed = torch.autograd.gradcheck(lambda zz: generate_beat(zz, p, OMEGA, validate=False), (z,), eps=1e-6, atol=1e-6)
+    rows.append(
+        {
+            "check": "gradient_check",
+            "condition": "float64, RR = 1 s, 64 samples, 2 beats, eps 1e-6, atol 1e-6",
+            "measured": "pass" if passed else "fail",
+            "unit": "torch.autograd.gradcheck",
+            "detail": "",
+        }
+    )
+    return rows
 
 
 def main() -> None:
     args = parse_args()
-    cfg = load_yaml(args.config)["generator"]
-    out_dir = resolve_path(args.out)
-    out_dir.mkdir(parents=True, exist_ok=True)
-
-    ref = load_reference_parameters(cfg["reference_parameters"])
-    omega = 2.0 * math.pi / float(cfg["rr_interval_s"])
-    z0 = float(cfg["z0"])
-    n = int(cfg["n_samples"])
-    dtype = torch.float64  # verification in double precision
-
-    phase = phase_grid(n, dtype=dtype)
-    z_ref = ref.as_vector(dtype)
-    validate_parameters(z_ref)
-    check_reference_signs(z_ref, ref)
+    cfg = load_yaml(args.config)
+    gen, sampling = cfg["generator"], cfg["sampling"]
+    reference = load_reference_parameters(gen["reference_parameters"])
+    box = box_from_config(sampling, reference)
+    rr_ref = float(gen["reference_rr_s"])
+    omega = 2 * math.pi / rr_ref
+    z0 = float(gen["z0"])
+    n = int(gen["n_samples"])
+    phase = phase_grid(n, dtype=torch.float64)
+    z_ref = reference.as_vector(torch.float64)
+    theta, _, b = unpack_parameters(z_ref)
+    out = resolve_path(args.out)
 
     beat = generate_beat(z_ref, phase, omega, z0)
-    comps = component_waveforms(z_ref, phase, omega)
-    ph, bt = phase.numpy(), beat.numpy()
-    theta, a, b = (t.numpy() for t in unpack_parameters(z_ref))
-    peaks = peak_amplitude(*(torch.from_numpy(x) for x in (a, b)), omega).numpy()
 
-    # ------------------------------------------------------------------ reference checks
-    print(f"Reference parameters: {ref.source}")
-    print(f"omega = 2*pi/{cfg['rr_interval_s']} s = {omega:.4f} rad/s, z0 = {z0}, N = {n} samples\n")
-    header = f"{'wave':<5}{'theta_i':>9}{'a_i':>8}{'b_i':>7}{'a b^2/w':>11}{'extremum @':>12}{'(s)':>8}{'value':>11}{'strict?':>9}"
-    print(header)
-    print("-" * len(header))
-    checks: dict[str, bool] = {}
-    extrema = {}
-    for i, w in enumerate(WAVES):
-        sign = math.copysign(1.0, a[i])
-        loc, val = local_extremum(ph, bt, theta[i], b[i], sign)
-        k = int(np.argmin(np.abs(ph - loc)))
-        strict = is_strict_local_extremum(bt, k, sign)
-        extrema[w] = {"phase_rad": loc, "time_s": loc / omega, "value": val, "analytic_peak": float(peaks[i])}
-        checks[f"{w}_is_local_{'max' if sign > 0 else 'min'}"] = strict
-        print(f"{w:<5}{theta[i]:>9.4f}{a[i]:>8.2f}{b[i]:>7.3f}{peaks[i]:>11.5f}{loc:>12.4f}{loc / omega:>8.4f}{val:>11.5f}{str(strict):>9}")
-
-    checks["R_is_global_max"] = bool(np.argmax(bt) == np.argmin(np.abs(ph - extrema["R"]["phase_rad"])))
-    checks["Q_S_below_baseline"] = extrema["Q"]["value"] < z0 and extrema["S"]["value"] < z0
-    checks["P_T_above_baseline"] = extrema["P"]["value"] > z0 and extrema["T"]["value"] > z0
-    locs = [extrema[w]["phase_rad"] for w in WAVES]
-    checks["extrema_ordered_PQRST"] = bool(np.all(np.diff(locs) > 0))
-    checks["beat_is_periodic"] = bool(abs(bt[0] - generate_beat(z_ref, phase.new_tensor([math.pi]), omega, z0).item()) < 1e-9)
-    print("\nPlausibility checks:")
-    for k_, v in checks.items():
-        print(f"  [{'PASS' if v else 'FAIL'}] {k_}")
-
-    # ------------------------------------------------------------------ one-at-a-time sweeps
-    offsets = np.linspace(-1.0, 1.0, args.steps)
-    ranges = {"theta": args.theta_abs, "a": args.a_rel, "b": args.b_rel}
-    sweeps: dict[str, tuple[np.ndarray, np.ndarray]] = {}
-    sweep_report = {}
-    print("\nOne-at-a-time variation (extremum near the varied wave, at the two extreme settings):")
-    print(f"{'param':<9}{'value range':>22}{'extremum loc (rad)':>24}{'extremum value':>26}{'valid':>7}")
-    for name in PARAMETER_NAMES:
-        group, w = name.split("_")
-        i, j = WAVES.index(w), parameter_index(name)
-        zs = z_ref.repeat(len(offsets), 1)
-        if group == "theta":
-            zs[:, j] = z_ref[j] + ranges[group] * torch.from_numpy(offsets)
-        else:
-            zs[:, j] = z_ref[j] * (1.0 + ranges[group] * torch.from_numpy(offsets))
-        try:
-            validate_parameters(zs)
-            valid = True
-        except ValueError as err:
-            valid = False
-            print(f"  {name}: sweep leaves admissible set ({err}); not plotted.")
-        if not valid:
-            continue
-        beats = generate_beat(zs, phase, omega, z0).numpy()
-        sweeps[name] = (offsets, beats)
-        sign = math.copysign(1.0, a[i])
-        lo = local_extremum(ph, beats[0], float(zs[0, i]), float(zs[0, 10 + i]), sign)
-        hi = local_extremum(ph, beats[-1], float(zs[-1, i]), float(zs[-1, 10 + i]), sign)
-        sweep_report[name] = {
-            "values": zs[:, j].tolist(),
-            "extremum_low": {"phase_rad": lo[0], "value": lo[1]},
-            "extremum_high": {"phase_rad": hi[0], "value": hi[1]},
+    extrema = wave_extrema(beat, phase, z_ref)
+    timing_rows = [
+        {
+            "wave": wave,
+            "table_time_ms": 1000 * reference.time_s[i],
+            "centre_time_ms": float(to_ms(theta[i], rr_ref)),
+            "extremum_time_ms": float(to_ms(extrema[i], rr_ref)),
+            "offset_ms": float(to_ms(extrema[i] - theta[i], rr_ref)),
+            "width_ms": float(to_ms(b[i], rr_ref)),
         }
-        print(f"{name:<9}{zs[0, j].item():>10.4f} ..{zs[-1, j].item():>9.4f}"
-              f"{lo[0]:>12.4f} ->{hi[0]:>8.4f}{lo[1]:>13.5f} ->{hi[1]:>9.5f}{'yes':>7}")
+        for i, wave in enumerate(WAVES)
+    ]
+    print(f"Table I timing at RR = {rr_ref:g} s (extremum - Table I time, ms):")
+    for row in timing_rows:
+        print(f"  {row['wave']}: {row['extremum_time_ms'] - row['table_time_ms']:+.1f} (width {row['width_ms']:.1f})")
 
-    # ------------------------------------------------------------------ figures
+    rr_effect = torch.tensor(RR_EFFECT, dtype=torch.float64)
+    effect_beats = generate_beat(z_ref.repeat(len(RR_EFFECT), 1), phase, 2 * math.pi / rr_effect, z0)
+    effect_rows = []
+    for k, r in enumerate(RR_EFFECT):
+        e = wave_extrema(effect_beats[k], phase, z_ref)
+        peak_to_peak = float(effect_beats[k].max() - effect_beats[k].min())
+        effect_rows.append(
+            {
+                "rr_s": r,
+                "peak_to_peak": peak_to_peak,
+                "peak_to_peak_times_omega": peak_to_peak * 2 * math.pi / r,
+                "qt_ms": float(to_ms(e[4] - e[1], r)),
+            }
+        )
+    print("Effect of RR on the reference beat:")
+    for row in effect_rows:
+        print(f"  RR {row['rr_s']:g} s: peak-to-peak x omega {row['peak_to_peak_times_omega']:.4f}, QT {row['qt_ms']:.0f} ms")
+
+    sweeps = {}
+    for j, name in enumerate(PARAMETER_NAMES):
+        zs = z_ref.repeat(args.steps, 1)
+        zs[:, j] = torch.linspace(float(box.low[j]), float(box.high[j]), args.steps, dtype=torch.float64)
+        sweeps[name] = generate_beat(zs, phase, omega, z0).numpy()
+
     apply_style()
-    written = []
-    fig = plot_reference_beat(ph, bt, comps.numpy(), omega, theta, title="Reference beat, McSharry et al. (2003) Table I")
-    written += save_figure(fig, out_dir / "reference_beat")
-    if len(sweeps) == len(PARAMETER_NAMES):
-        labels = {"theta": f"±{args.theta_abs:g} rad", "a": f"±{100 * args.a_rel:g} %", "b": f"±{100 * args.b_rel:g} %"}
-        fig = plot_parameter_sweeps(ph, omega, bt, sweeps, labels, theta, b)
-        written += save_figure(fig, out_dir / "parameter_sweeps")
-        for group in ("theta", "a", "b"):
-            fig = plot_group_overview(ph, omega, bt, sweeps, group, labels[group])
-            written += save_figure(fig, out_dir / f"sweep_overview_{group}")
-    else:
-        print("\nSome sweeps left the admissible set; sweep figures skipped. Reduce the ranges.")
-
-    summary = {
-        "config": args.config,
-        "reference_source": ref.source,
-        "omega_rad_per_s": omega,
-        "z0": z0,
-        "n_samples": n,
-        "sweep_ranges": ranges,
-        "sweep_steps": args.steps,
-        "reference_extrema": extrema,
-        "checks": checks,
-        "sweeps": sweep_report,
+    ph, ref_beat = phase.numpy(), beat.numpy()
+    labels = {
+        "theta": f"±{float(sampling['theta_abs']):g} rad",
+        "a": f"±{100 * float(sampling['a_rel']):g} %",
+        "b": f"±{100 * float(sampling['b_rel']):g} %",
     }
-    with open(out_dir / "verification_summary.json", "w", encoding="utf-8") as f:
-        json.dump(summary, f, indent=2)
-    written.append(out_dir / "verification_summary.json")
-    print("\nWritten:")
-    for p in written:
-        print(f"  {p}")
-    if args.show:
-        plt.show()
-    if not all(checks.values()):
-        raise SystemExit("Some plausibility checks FAILED - see above.")
+    written = [
+        save_figure(
+            plot_reference_beat(ph, ref_beat, omega, theta.numpy(), f"Reference beat, Table I, RR = {rr_ref:g} s"),
+            out / "reference_beat",
+        ),
+        save_figure(
+            plot_parameter_sweeps(ph, omega, ref_beat, sweeps, labels, theta.numpy(), b.numpy()), out / "parameter_sweeps"
+        ),
+        save_figure(plot_rr_effect(ph, RR_EFFECT, effect_beats.numpy()), out / "rr_effect"),
+        save_csv(timing_rows, out / "table_i_timing"),
+        save_csv(effect_rows, out / "rr_effect"),
+    ]
+    table = verification_rows(timing_rows, box, z_ref, out)
+    written.append(save_csv(table, out / "verification_table"))
+    print("Written:")
+    for path in written:
+        print(f"  {path}")
+    for row in table:
+        print(f"{row['check']:30s} {row['measured']:>10s}  {row['unit']}  {row['detail']}")
 
 
 if __name__ == "__main__":

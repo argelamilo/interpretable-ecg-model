@@ -16,12 +16,7 @@ venv/
 .DS_Store
 Thumbs.db
 
-# Jupyter
-.ipynb_checkpoints/
-
-# Generated artefacts (reproducible from configs + seeds; keep out of git)
-data/generated/*
-!data/generated/.gitkeep
-results/*
-!results/.gitkeep
+# Generated artefacts (reproducible; keep out of git)
+data/
+results/
 checkpoints/

@@ -1,15 +1,42 @@
-# Default experiment configuration (Milestone 1: generator only).
-# Relative paths are resolved against the repository root.
+# Stage 1 configuration. Relative paths are resolved against the repository root.
 
 generator:
   reference_parameters: configs/mcsharry_reference.yaml
-  # Number of samples per beat on the phase grid theta in [-pi, pi) (endpoint excluded).
+  # Samples per beat on the phase grid theta in [-pi, pi).
   n_samples: 512
-  # RR interval used to set the angular velocity omega = 2*pi / RR  [rad/s].
-  # Table I of McSharry et al. does not fix this; RR = 1 s (60 bpm) matches the
-  # time axis of their Fig. 3 (one beat spanning -0.5 s ... 0.5 s).
-  rr_interval_s: 1.0
-  # Baseline level z0. Baseline is removed in preprocessing (report Sec. 4.4), so 0.
+  # RR interval [s] of Table I of the reference; omega = 2*pi / RR.
+  reference_rr_s: 1.2
+  # Baseline level z0 of the model.
   z0: 0.0
 
-seed: 0
+sampling:
+  # Uniform ranges around Table I: theta_i +- theta_abs [rad]; a_i and b_i within +- a_rel / b_rel.
+  theta_abs: 0.10
+  a_rel: 0.20
+  b_rel: 0.20
+
+# RR interval of every beat is drawn uniformly from this range [s].
+rr_range: [0.6, 1.3]
+
+dataset:
+  path: data/synthetic/dataset.npz
+  n_beats: 30000
+  seed: 0
+  # Fractions of train / validation / test beats.
+  split: [0.7, 0.15, 0.15]
+
+model:
+  channels: [32, 64, 128, 128, 256]
+  kernel_size: 7
+  hidden: 256
+  # Standard deviation of the Gaussian likelihood p(x | u) [model units].
+  likelihood_std: 0.0001
+
+training:
+  epochs: 150
+  batch_size: 256
+  lr: 1.0e-3
+  seed: 0
+
+# Output folder; each model writes to <results_dir>/<model>/{runs,tables,figures}.
+results_dir: results

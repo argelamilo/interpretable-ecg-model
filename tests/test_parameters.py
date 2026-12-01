@@ -5,20 +5,18 @@ import math
 import pytest
 import torch
 
-from ecg_representation.generator import (
+from ecg_representation.parameters import (
     N_PARAMS,
     PARAMETER_NAMES,
     WAVES,
     check_reference_signs,
     load_reference_parameters,
-    pack_parameters,
     parameter_index,
     unpack_parameters,
     validate_parameters,
 )
 
-# Table I of McSharry et al. (2003), transcribed independently of the YAML config
-# so that a typo in either place is caught.
+# Table I of McSharry et al. (2003), independent of the YAML file.
 TABLE_I = {
     "theta": [-math.pi / 3, -math.pi / 12, 0.0, math.pi / 12, math.pi / 2],
     "a": [1.2, -5.0, 30.0, -7.5, 0.75],
@@ -57,11 +55,7 @@ def test_reference_vector_order(ref):
     assert b.tolist() == pytest.approx(TABLE_I["b"])
 
 
-def test_pack_unpack_roundtrip():
-    z = torch.randn(4, 15)
-    assert torch.equal(pack_parameters(*unpack_parameters(z)), z)
-    with pytest.raises(ValueError):
-        pack_parameters(torch.zeros(4), torch.zeros(5), torch.zeros(5))
+def test_unpack_requires_15_parameters():
     with pytest.raises(ValueError):
         unpack_parameters(torch.zeros(14))
 
