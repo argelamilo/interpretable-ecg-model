@@ -8,17 +8,17 @@ import numpy as np
 import torch
 
 from ecg_representation.config import load_yaml, resolve_path
-from ecg_representation.dataset import SPLITS, generate_dataset, load_dataset, save_dataset
-from ecg_representation.generator import generate_beat, phase_grid
+from stage1.dataset import SPLITS, generate_dataset, load_dataset, save_dataset
+from stage1.generator import generate_beat, phase_grid
 from ecg_representation.parameters import PARAMETER_NAMES, load_reference_parameters
-from ecg_representation.sampling import box_from_config
+from stage1.sampling import box_from_config
 
 R_PEAK_MV = 1.2
 
 
 def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser()
-    p.add_argument("--config", default="configs/default.yaml")
+    p.add_argument("--config", default="stage1/default.yaml")
     p.add_argument("--overwrite", action="store_true")
     return p.parse_args()
 

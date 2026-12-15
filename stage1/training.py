@@ -12,7 +12,7 @@ from typing import Any
 import torch
 from torch.utils.data import DataLoader, TensorDataset
 
-from ecg_representation.model import ParameterVAE, build_model
+from stage1.model import ParameterVAE, build_model
 
 CHECKPOINT_FILE = "checkpoint.pt"
 RUN_CONFIG_FILE = "run_config.json"

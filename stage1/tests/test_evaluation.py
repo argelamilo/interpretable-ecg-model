@@ -7,7 +7,7 @@ import torch
 
 import pytest
 
-from ecg_representation.evaluation import (
+from stage1.evaluation import (
     aggregate_over_seeds,
     find_runs,
     predict,
@@ -18,7 +18,7 @@ from ecg_representation.evaluation import (
     recovery_metrics,
     refine_parameters,
 )
-from ecg_representation.model import ParameterVAE
+from stage1.model import ParameterVAE
 from ecg_representation.parameters import PARAMETER_NAMES
 
 

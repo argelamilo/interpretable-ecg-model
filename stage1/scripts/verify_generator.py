@@ -10,7 +10,7 @@ import sys
 import torch
 
 from ecg_representation.config import REPO_ROOT, load_yaml, resolve_path, save_csv
-from ecg_representation.generator import generate_beat, phase_grid, wave_extrema
+from stage1.generator import generate_beat, phase_grid, wave_extrema
 from ecg_representation.parameters import PARAMETER_NAMES, WAVES, load_reference_parameters, unpack_parameters
 from ecg_representation.plots import (
     apply_style,
@@ -19,9 +19,9 @@ from ecg_representation.plots import (
     plot_rr_effect,
     save_figure,
 )
-from ecg_representation.sampling import box_from_config, sample_joint
+from stage1.sampling import box_from_config, sample_joint
 
-sys.path.insert(0, str(REPO_ROOT / "tests"))
+sys.path.insert(0, str(REPO_ROOT / "stage1" / "tests"))
 from test_generator import N, OMEGA, _rk4_z_beat  # noqa: E402
 
 RR_EFFECT = (0.6, 0.8, 1.0, 1.2)
@@ -29,8 +29,8 @@ RR_EFFECT = (0.6, 0.8, 1.0, 1.2)
 
 def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--config", default="configs/default.yaml")
-    p.add_argument("--out", default="results/generator")
+    p.add_argument("--config", default="stage1/default.yaml")
+    p.add_argument("--out", default="results/stage1/generator")
     p.add_argument("--steps", type=int, default=5, help="values per parameter in the sweeps")
     return p.parse_args()
 

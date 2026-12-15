@@ -6,7 +6,7 @@ import pytest
 import torch
 
 from ecg_representation.parameters import check_reference_signs, parameter_index, validate_parameters
-from ecg_representation.sampling import (
+from stage1.sampling import (
     SamplingBox,
     box_from_config,
     make_box,

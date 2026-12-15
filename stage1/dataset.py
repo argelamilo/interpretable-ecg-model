@@ -9,9 +9,9 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from ecg_representation.generator import generate_beat, phase_grid
+from stage1.generator import generate_beat, phase_grid
 from ecg_representation.parameters import N_PARAMS, validate_parameters
-from ecg_representation.sampling import SamplingBox, sample_joint, sample_rr
+from stage1.sampling import SamplingBox, sample_joint, sample_rr
 
 SPLITS = {"train": 0, "val": 1, "test": 2}
 

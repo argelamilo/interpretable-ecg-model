@@ -7,26 +7,26 @@ import numpy as np
 import torch
 
 from ecg_representation.config import load_yaml, model_paths, resolve_path, save_csv
-from ecg_representation.dataset import box_of, load_dataset, select
-from ecg_representation.evaluation import (
+from stage1.dataset import box_of, load_dataset, select
+from stage1.evaluation import (
     aggregate_over_seeds,
     find_runs,
     reconstruction_rmse,
     recovery_metrics,
     refine_parameters,
 )
-from ecg_representation.generator import generate_beat, phase_grid
+from stage1.generator import generate_beat, phase_grid
 from ecg_representation.parameters import PARAMETER_NAMES
 from ecg_representation.plots import apply_style, plot_refinement, save_figure
-from ecg_representation.training import load_run
+from stage1.training import load_run
 
+MODEL = "vae"
 KEYS = ("nmae_before", "nmae_after", "r2_before", "r2_after")
 
 
 def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser()
-    p.add_argument("--config", default="configs/default.yaml")
-    p.add_argument("--model", choices=["vae", "ae"], default="vae")
+    p.add_argument("--config", default="stage1/default.yaml")
     p.add_argument("--runs", default=None, help="default: results/<model>/runs")
     p.add_argument("--out", default=None, help="default: results/<model> (tables/ and figures/ inside)")
     p.add_argument("--seeds", type=int, nargs="+", default=None, help="default: every seed_* run with a checkpoint")
@@ -42,7 +42,7 @@ def main() -> None:
     args = parse_args()
     cfg = load_yaml(args.config)
     device = args.device or ("cuda" if torch.cuda.is_available() else "cpu")
-    runs_dir, tables, figures_dir = model_paths(cfg, args.model, args.runs, args.out)
+    runs_dir, tables, figures_dir = model_paths(cfg, MODEL, args.runs, args.out)
     runs = find_runs(runs_dir, args.seeds)
 
     data = load_dataset(resolve_path(cfg["dataset"]["path"]))

@@ -6,8 +6,8 @@ import numpy as np
 import torch
 
 from ecg_representation.config import load_yaml, resolve_path, save_csv
-from ecg_representation.dataset import SPLITS, load_dataset
-from ecg_representation.generator import phase_grid
+from stage1.dataset import SPLITS, load_dataset
+from stage1.generator import phase_grid
 from ecg_representation.parameters import PARAMETER_NAMES
 from ecg_representation.plots import apply_style, plot_histograms, plot_split_beats, save_figure
 
@@ -16,8 +16,8 @@ N_BEATS = 20
 
 def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser()
-    p.add_argument("--config", default="configs/default.yaml")
-    p.add_argument("--out", default="results/dataset")
+    p.add_argument("--config", default="stage1/default.yaml")
+    p.add_argument("--out", default="results/stage1/dataset")
     p.add_argument("--seed", type=int, default=0)
     return p.parse_args()
 

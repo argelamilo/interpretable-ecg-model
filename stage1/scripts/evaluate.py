@@ -6,8 +6,8 @@ import numpy as np
 import torch
 
 from ecg_representation.config import load_yaml, model_paths, resolve_path, save_csv
-from ecg_representation.dataset import box_of, load_dataset, select
-from ecg_representation.evaluation import (
+from stage1.dataset import box_of, load_dataset, select
+from stage1.evaluation import (
     RECOVERY_CATEGORIES,
     aggregate_over_seeds,
     find_runs,
@@ -18,7 +18,7 @@ from ecg_representation.evaluation import (
     recovery_category,
     recovery_metrics,
 )
-from ecg_representation.generator import phase_grid
+from stage1.generator import phase_grid
 from ecg_representation.parameters import PARAMETER_NAMES
 from ecg_representation.plots import (
     apply_style,
@@ -30,17 +30,17 @@ from ecg_representation.plots import (
     plot_recovery,
     save_figure,
 )
-from ecg_representation.training import load_run
+from stage1.training import load_run
 
 METRICS = ("mae", "normalized_rmse", "r2", "rmse")
 RECONSTRUCTION_KEYS = ("mean", "median", "p95")
+MODEL = "vae"
 EXAMPLE_QUANTILES = {"Good": 0.05, "Average": 0.5, "Poor": 0.95}
 
 
 def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser()
-    p.add_argument("--config", default="configs/default.yaml")
-    p.add_argument("--model", choices=["vae", "ae"], default="vae")
+    p.add_argument("--config", default="stage1/default.yaml")
     p.add_argument("--runs", default=None, help="default: results/<model>/runs")
     p.add_argument("--out", default=None, help="default: results/<model> (tables/ and figures/ inside)")
     p.add_argument("--seeds", type=int, nargs="+", default=None, help="default: every seed_* run with a checkpoint")
@@ -53,7 +53,7 @@ def main() -> None:
     args = parse_args()
     cfg = load_yaml(args.config)
     device = args.device or ("cuda" if torch.cuda.is_available() else "cpu")
-    runs_dir, tables, figures_dir = model_paths(cfg, args.model, args.runs, args.out)
+    runs_dir, tables, figures_dir = model_paths(cfg, MODEL, args.runs, args.out)
     runs = find_runs(runs_dir, args.seeds)
 
     data = load_dataset(resolve_path(cfg["dataset"]["path"]))
@@ -61,7 +61,7 @@ def main() -> None:
     truth, x, omega = truth.numpy(), x.numpy(), 2 * np.pi / rr.numpy()
     box = box_of(data)
     width = (box.high - box.low).numpy()
-    print(f"{args.model.upper()}: test split {len(x)} beats, RR {float(rr.min()):.3f}-{float(rr.max()):.3f} s; seeds {list(runs)}")
+    print(f"{MODEL.upper()}: test split {len(x)} beats, RR {float(rr.min()):.3f}-{float(rr.max()):.3f} s; seeds {list(runs)}")
 
     figure_seed = args.figure_seed if args.figure_seed in runs else next(iter(runs))
     rows, category_rows, reconstruction_rows, estimates, decoded = [], [], [], {}, {}

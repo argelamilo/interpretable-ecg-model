@@ -3,8 +3,8 @@ import math
 import numpy as np
 import torch
 
-from ecg_representation.dataset import box_of, generate_dataset, generate_one_at_a_time, load_dataset, save_dataset, select
-from ecg_representation.generator import generate_beat, phase_grid
+from stage1.dataset import box_of, generate_dataset, generate_one_at_a_time, load_dataset, save_dataset, select
+from stage1.generator import generate_beat, phase_grid
 
 N = 64
 RR_RANGE = (0.6, 1.3)

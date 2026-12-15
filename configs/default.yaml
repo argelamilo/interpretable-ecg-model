@@ -1,42 +1,18 @@
-# Stage 1 configuration. Relative paths are resolved against the repository root.
-
 generator:
   reference_parameters: configs/mcsharry_reference.yaml
-  # Samples per beat on the phase grid theta in [-pi, pi).
-  n_samples: 512
-  # RR interval [s] of Table I of the reference; omega = 2*pi / RR.
-  reference_rr_s: 1.2
-  # Baseline level z0 of the model.
-  z0: 0.0
+  fs: 500.0
+  tau: 1.0
+  baseline_mv: 0.15
+  respiration_hz: 0.25
+  noise_mv: 0.025
 
-sampling:
-  # Uniform ranges around Table I: theta_i +- theta_abs [rad]; a_i and b_i within +- a_rel / b_rel.
-  theta_abs: 0.10
-  a_rel: 0.20
-  b_rel: 0.20
+heart_rate:
+  hr_mean: 60.0
+  hr_std: 5.0
+  lf_hf: 0.5
+  f1: 0.1
+  f2: 0.25
+  c1: 0.01
+  c2: 0.01
 
-# RR interval of every beat is drawn uniformly from this range [s].
-rr_range: [0.6, 1.3]
-
-dataset:
-  path: data/synthetic/dataset.npz
-  n_beats: 30000
-  seed: 0
-  # Fractions of train / validation / test beats.
-  split: [0.7, 0.15, 0.15]
-
-model:
-  channels: [32, 64, 128, 128, 256]
-  kernel_size: 7
-  hidden: 256
-  # Standard deviation of the Gaussian likelihood p(x | u) [model units].
-  likelihood_std: 0.0001
-
-training:
-  epochs: 150
-  batch_size: 256
-  lr: 1.0e-3
-  seed: 0
-
-# Output folder; each model writes to <results_dir>/<model>/{runs,tables,figures}.
 results_dir: results

@@ -8,16 +8,17 @@ import math
 import torch
 
 from ecg_representation.config import load_yaml, model_paths, resolve_path
-from ecg_representation.dataset import box_of, load_dataset, select
-from ecg_representation.model import build_model, reference_input_scale
+from stage1.dataset import box_of, load_dataset, select
+from stage1.model import build_model, reference_input_scale
 from ecg_representation.plots import apply_style, plot_training_history, save_figure
-from ecg_representation.training import train_model
+from stage1.training import train_model
+
+MODEL = "vae"
 
 
 def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--config", default="configs/default.yaml")
-    p.add_argument("--model", choices=["vae", "ae"], default="vae")
+    p.add_argument("--config", default="stage1/default.yaml")
     p.add_argument("--data", default=None, help="default: dataset.path from the config")
     p.add_argument("--out", default=None, help="default: results/<model>/runs/seed_<seed>")
     p.add_argument("--seed", type=int, default=None, help="default: training.seed from the config")
@@ -32,7 +33,7 @@ def main() -> None:
     model_cfg, train_cfg = cfg["model"], cfg["training"]
     seed = int(train_cfg["seed"] if args.seed is None else args.seed)
     data_path = resolve_path(args.data or cfg["dataset"]["path"])
-    out = resolve_path(args.out) if args.out else model_paths(cfg, args.model)[0] / f"seed_{seed}"
+    out = resolve_path(args.out) if args.out else model_paths(cfg, MODEL)[0] / f"seed_{seed}"
     data = load_dataset(data_path)
     x_train, _, rr_train = select(data, "train")
     x_val, _, rr_val = select(data, "val")
@@ -45,7 +46,6 @@ def main() -> None:
     device = args.device or ("cuda" if torch.cuda.is_available() else "cpu")
 
     run_config = {
-        "model_type": args.model,
         "data_path": str(data_path),
         "box": box.to_dict(),
         "n_samples": n_samples,

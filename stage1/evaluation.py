@@ -9,9 +9,9 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from ecg_representation.model import ParameterVAE
+from stage1.model import ParameterVAE
 from ecg_representation.parameters import PARAMETER_NAMES
-from ecg_representation.training import CHECKPOINT_FILE
+from stage1.training import CHECKPOINT_FILE
 
 
 @torch.no_grad()

@@ -6,10 +6,10 @@ import numpy as np
 import pytest
 import torch
 
-from ecg_representation.generator import generate_beat, phase_grid
-from ecg_representation.model import BeatEncoder, LatentSpace, ParameterAE, ParameterVAE, build_model, normal_log_prob
+from stage1.generator import generate_beat, phase_grid
+from stage1.model import BeatEncoder, LatentSpace, ParameterVAE, build_model, normal_log_prob
 from ecg_representation.parameters import validate_parameters
-from ecg_representation.sampling import sample_joint, sample_rr
+from stage1.sampling import sample_joint, sample_rr
 
 RR_RANGE = (0.6, 1.3)
 
@@ -128,44 +128,6 @@ def test_build_model_from_run_config(default_box):
     model = build_model(run_config)
     build_model(run_config).load_state_dict(model.state_dict())
     assert len(list(model.generator.parameters())) == 0  # the decoder is fixed
-
-
-def test_ae_loss_is_deterministic_without_kl(default_box):
-    vae = _model(default_box)
-    ae = ParameterAE(
-        default_box,
-        n_samples=128,
-        z0=0.0,
-        sigma_x=1e-3,
-        input_scale=20.0,
-        rr_range=RR_RANGE,
-        encoder_kwargs={"channels": [16, 32, 32], "kernel_size": 5, "hidden": 64},
-    )
-    ae.load_state_dict(vae.state_dict())
-    rr = _rr(3)
-    with torch.no_grad():
-        x = ae.decode(torch.zeros(3, 15), rr)
-    first, second = ae.loss(x, rr), ae.loss(x, rr)
-    assert float(first["kl"]) == 0.0 and torch.equal(first["loss"], second["loss"])
-    assert float(first["rmse"]) < 1e-6
-    first["loss"].backward()
-    grads = [p.grad for p in ae.encoder.parameters() if p.grad is not None]
-    assert grads and all(torch.isfinite(g).all() for g in grads)
-
-
-def test_build_model_selects_the_model_type(default_box):
-    run_config = {
-        "box": default_box.to_dict(),
-        "n_samples": 128,
-        "z0": 0.0,
-        "sigma_x": 1e-3,
-        "input_scale": 20.0,
-        "rr_range": list(RR_RANGE),
-        "encoder": {"channels": [8, 16], "kernel_size": 5, "hidden": 32},
-    }
-    assert type(build_model(run_config)) is ParameterVAE
-    assert type(build_model({**run_config, "model_type": "vae"})) is ParameterVAE
-    assert type(build_model({**run_config, "model_type": "ae"})) is ParameterAE
 
 
 def test_training_reduces_reconstruction_error(default_box):

@@ -13,6 +13,9 @@ dependencies = [
     "torch>=2.2",
     "matplotlib>=3.8",
     "pyyaml>=6.0",
+    "scipy>=1.11",
+    "pandas>=2.0",
+    "wfdb>=4.1",
 ]
 
 [project.optional-dependencies]
@@ -23,4 +26,5 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]
 addopts = "-ra"

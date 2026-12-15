@@ -12,6 +12,7 @@ from matplotlib.axes import Axes
 from matplotlib.colors import LinearSegmentedColormap
 from matplotlib.figure import Figure
 
+from ecg_representation.leads import LEADS
 from ecg_representation.parameters import PARAMETER_GROUPS, WAVES
 
 WAVE_COLORS: dict[str, str] = {"P": "#2a78d6", "Q": "#eb6834", "R": "#1baf7a", "S": "#eda100", "T": "#e87ba4"}
@@ -19,6 +20,17 @@ REFERENCE_COLOR = "#0b0b0b"
 SECONDARY_INK = "#52514e"
 GRID_COLOR = "#e1e0d9"
 SWEEP_CMAP = LinearSegmentedColormap.from_list("sweep", ["#1c5cab", "#86b6ef", "#c3c2b7", "#f0a09f", "#b42d2c"])
+
+ECG_LAYOUT = (("I", "aVR", "V1", "V4"), ("II", "aVL", "V2", "V5"), ("III", "aVF", "V3", "V6"))
+RHYTHM_LEAD = "II"
+ECG_DURATION_S = 10.0
+COLUMN_S = 2.5
+MV_PER_S = 0.4
+ECG_WIDTH_IN = 16.0
+PAPER_MINOR = "#f7d9d9"
+PAPER_MAJOR = "#e6a1a1"
+SHADE_COLOR = "#9a9993"
+GAP_MV = 1.5
 
 INPUT_COLOR = WAVE_COLORS["P"]
 DECODED_COLOR = WAVE_COLORS["Q"]
@@ -341,4 +353,62 @@ def plot_histograms(names: Sequence[str], values: np.ndarray, low: Sequence[floa
         ax.set_title(parameter_label(name) if parameter else "RR (s)")
         ax.set_xlim(low[j], high[j])
         ax.set_ylabel("beats", fontsize=7)
+    return fig
+
+
+def ecg_paper(ax: Axes, low: float, high: float) -> None:
+    ax.set_xlim(0.0, ECG_DURATION_S)
+    ax.set_ylim(low, high)
+    ax.set_xticks(np.arange(0.0, ECG_DURATION_S + 1e-9, 0.2))
+    ax.set_xticks(np.arange(0.0, ECG_DURATION_S + 1e-9, 0.04), minor=True)
+    ax.set_yticks(np.arange(low, high + 1e-9, 0.5))
+    ax.set_yticks(np.arange(low, high + 1e-9, 0.1), minor=True)
+    ax.grid(which="major", color=PAPER_MAJOR, lw=0.6)
+    ax.grid(which="minor", color=PAPER_MINOR, lw=0.3)
+    ax.set_axisbelow(True)
+    ax.tick_params(which="both", length=0, labelbottom=False, labelleft=False)
+    for spine in ax.spines.values():
+        spine.set_visible(False)
+    ax.set_aspect(MV_PER_S)
+
+
+def ecg_rows(signal: np.ndarray, fs: float) -> list[list[tuple[str, np.ndarray, np.ndarray]]]:
+    rows = [[(name, c * COLUMN_S, (c + 1) * COLUMN_S) for c, name in enumerate(names)] for names in ECG_LAYOUT]
+    rows.append([(RHYTHM_LEAD, 0.0, ECG_DURATION_S)])
+    traces = []
+    for row in rows:
+        pieces = []
+        for name, start, stop in row:
+            i0, i1 = int(round(start * fs)), min(int(round(stop * fs)), signal.shape[-1])
+            if i1 > i0:
+                y = signal[LEADS.index(name), i0:i1]
+                pieces.append((name, np.arange(i0, i1) / fs, y - np.median(y)))
+        traces.append(pieces)
+    return traces
+
+
+def clinical_figure(panels: Sequence[tuple[str, np.ndarray, Sequence[tuple[float, float]]]], fs: float) -> Figure:
+    blocks = [(title, ecg_rows(signal, fs), shaded) for title, signal, shaded in panels]
+    limits = []
+    for r in range(len(blocks[0][1])):
+        ys = [y for _, rows, _ in blocks for _, _, y in rows[r]]
+        limits.append((np.floor(2 * min(y.min() for y in ys)) / 2 - 0.5, np.ceil(2 * max(y.max() for y in ys)) / 2 + 0.5))
+    heights = [high - low for low, high in limits]
+    ratios = heights + ([GAP_MV] + heights) * (len(blocks) - 1)
+    fig = plt.figure(figsize=(ECG_WIDTH_IN, ECG_WIDTH_IN / ECG_DURATION_S * MV_PER_S * sum(ratios) + len(blocks)))
+    axes = list(fig.subplots(len(ratios), 1, squeeze=False, gridspec_kw={"height_ratios": ratios, "hspace": 0.02})[:, 0])
+    for k, (title, rows, shaded) in enumerate(blocks):
+        if k:
+            axes.pop(0).axis("off")
+        block = [axes.pop(0) for _ in rows]
+        for ax, pieces, (low, high) in zip(block, rows, limits):
+            ecg_paper(ax, low, high)
+            for start, stop in shaded:
+                ax.axvspan(start, stop, color=SHADE_COLOR, alpha=0.25, lw=0)
+            for name, t, y in pieces:
+                ax.plot(t, y, color=REFERENCE_COLOR, lw=0.8)
+                ax.text(t[0] + 0.05, high - 0.1, name, fontsize=10, va="top")
+            for j in range(1, len(pieces)):
+                ax.plot([j * COLUMN_S] * 2, [-0.25, 0.25], color=REFERENCE_COLOR, lw=1.2)
+        block[0].set_title(title, loc="left", fontsize=10)
     return fig

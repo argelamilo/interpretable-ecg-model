@@ -10,9 +10,9 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from ecg_representation.generator import DynamicalECGGenerator, generate_beat, phase_grid
+from stage1.generator import DynamicalECGGenerator, generate_beat, phase_grid
 from ecg_representation.parameters import N_PARAMS
-from ecg_representation.sampling import SamplingBox, check_box
+from stage1.sampling import SamplingBox, check_box
 
 LOG_2PI = math.log(2 * math.pi)
 LOG_SIGMA_MIN = -10.0
@@ -142,23 +142,6 @@ class ParameterVAE(nn.Module):
         }
 
 
-class ParameterAE(ParameterVAE):
-    def loss(self, x: torch.Tensor, rr: torch.Tensor, mc_samples: int = 1) -> dict[str, torch.Tensor]:
-        mu, _ = self.encode(x, rr)
-        squared = ((x - self.decode(mu, rr)) / self.sigma_x) ** 2
-        n = x.shape[-1]
-        nll = 0.5 * squared.sum(dim=-1) + n * (math.log(self.sigma_x) + 0.5 * LOG_2PI)
-        return {
-            "loss": nll.mean(),
-            "nll": nll.mean(),
-            "kl": torch.zeros((), dtype=mu.dtype, device=mu.device),
-            "rmse": squared.mean().sqrt() * self.sigma_x,
-        }
-
-
-MODEL_TYPES = {"vae": ParameterVAE, "ae": ParameterAE}
-
-
 def reference_input_scale(box: SamplingBox, omega: float, n_samples: int) -> float:
     """Inverse of the largest absolute value of the reference beat."""
     beat = generate_beat(box.reference, phase_grid(n_samples, dtype=torch.float64), omega)
@@ -166,7 +149,7 @@ def reference_input_scale(box: SamplingBox, omega: float, n_samples: int) -> flo
 
 
 def build_model(run_config: Mapping[str, Any]) -> ParameterVAE:
-    return MODEL_TYPES[run_config.get("model_type", "vae")](
+    return ParameterVAE(
         SamplingBox.from_dict(run_config["box"]),
         n_samples=int(run_config["n_samples"]),
         z0=float(run_config["z0"]),
